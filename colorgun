@@ -1,0 +1,1204 @@
+-- COLORGUN (Matrixscope, Icescope, Catscope, Creatorsscope Red Tracer, Noenscope, chocoscope, redidkscope, icebluescope + Ice SFX, Spidermanscope + Reset màu + Hồi sinh mất màu + Sound + No Slow Guns + White Ammo) + 9-BG Menu (nhiiz_matacc)
+
+local Players = game:GetService("Players")
+local TweenService = game:GetService("TweenService")
+local UserInputService = game:GetService("UserInputService")
+local RunService = game:GetService("RunService")
+local Workspace = game:GetService("Workspace")
+local ContentProvider = game:GetService("ContentProvider")
+
+local player = Players.LocalPlayer
+local playerGui = player:WaitForChild("PlayerGui")
+
+local CONFIG = {
+	OwnerName = "nhiiz_matacc",
+	Textures = {
+		MatrixscopeId   = "113783934088680",
+		IcescopeId      = "112564813900511",
+		CatscopeId      = "74789477316779",
+		CreatorsscopeId = "119439781607263",
+		NoenscopeId     = "80837623002318",
+		ChocoscopeId    = "85860157378751",
+		RedidkscopeId   = "751533251252160",
+		IcebluescopeId  = "138397675569135",
+		SpidermanscopeId= "89141704275142"
+	},
+	Sounds = {
+		IceSfx = "15749927835",
+		CatSfx = "134699420140804"
+	},
+	Tracer = {
+		CreatorRedColor = Color3.fromRGB(255, 45, 70),
+		MaxSpawnDist    = 16,
+		BurstWindowSec  = 0.35,
+		MaxPerBurst     = 4
+	},
+	WhiteColor = Color3.fromRGB(255, 255, 255),
+	BgImages = {
+		"95309860858446",
+		"132801800511562",
+		"72536720554187",
+		"9309654073",
+		"134475223408798",
+		"11479211345",
+		"102102455755488",
+		"6328706844",
+		"14890208674"
+	},
+	SkyColor    = Color3.fromRGB(115, 198, 255),
+	SkyTrans    = 0.35,
+	StreakColor = Color3.fromRGB(95, 195, 255),
+	StreakTrans = 0.48,
+	StreakSpeed = 145
+}
+
+local function toAssetId(id)
+	local s = tostring(id or "")
+	if s == "" then return "" end
+	if string.find(s, "rbxassetid://", 1, true) or string.find(s, "rbxthumb://", 1, true) then
+		return s
+	end
+	return "rbxassetid://" .. s
+end
+
+local function toThumbUrl(rawId)
+	local digits = string.match(tostring(rawId or ""), "%d+")
+	if not digits then return "" end
+	return "rbxthumb://type=Asset&id=" .. digits .. "&w=420&h=420"
+end
+
+local TEX_IDS = {
+	Matrixscope    = toAssetId(CONFIG.Textures.MatrixscopeId),
+	Icescope       = toAssetId(CONFIG.Textures.IcescopeId),
+	Catscope       = toAssetId(CONFIG.Textures.CatscopeId),
+	Creatorsscope  = toAssetId(CONFIG.Textures.CreatorsscopeId),
+	Noenscope      = toAssetId(CONFIG.Textures.NoenscopeId),
+	Chocoscope     = toAssetId(CONFIG.Textures.ChocoscopeId),
+	Redidkscope    = toAssetId(CONFIG.Textures.RedidkscopeId),
+	Icebluescope   = toAssetId(CONFIG.Textures.IcebluescopeId),
+	Spidermanscope = toAssetId(CONFIG.Textures.SpidermanscopeId)
+}
+
+task.spawn(function()
+	local toPreload = {}
+	for _, assetUrl in pairs(TEX_IDS) do
+		if assetUrl ~= "" then
+			table.insert(toPreload, assetUrl)
+		end
+	end
+	if #toPreload > 0 then
+		pcall(function()
+			ContentProvider:PreloadAsync(toPreload)
+		end)
+	end
+end)
+
+local function buildSoundList(rawList)
+	local out = {}
+	for _, rawId in ipairs(rawList or {}) do
+		local aid = toAssetId(rawId)
+		if aid ~= "" then
+			table.insert(out, aid)
+		end
+	end
+	return out
+end
+
+local SOUND_POOLS = {
+	Ice = buildSoundList({ CONFIG.Sounds.IceSfx }),
+	Cat = buildSoundList({ CONFIG.Sounds.CatSfx })
+}
+
+local BG_ENTRIES = {}
+for _, rawId in ipairs(CONFIG.BgImages) do
+	local primaryUrl = toAssetId(rawId)
+	if primaryUrl ~= "" then
+		table.insert(BG_ENTRIES, {
+			Key = tostring(rawId),
+			Primary = primaryUrl,
+			Thumb = toThumbUrl(rawId)
+		})
+	end
+end
+
+local state = {
+	MenuOpen        = true,
+	ActiveTab       = "COLORGUN",
+	SelectedBgKey   = nil,
+	SelectedBgUrl   = nil,
+	MatrixscopeOn   = false,
+	RedTracerOn     = false,
+	ShotBurstUntil  = 0,
+	BurstCount      = 0,
+	ActiveSoundList = nil,
+	ActivePreset    = nil,
+	AnimToken       = 0
+}
+
+local oldGui = playerGui:FindFirstChild("NhiizColorGunMenu")
+if oldGui then
+	oldGui:Destroy()
+end
+
+local screenGui = Instance.new("ScreenGui")
+screenGui.Name = "NhiizColorGunMenu"
+screenGui.ResetOnSpawn = false
+screenGui.IgnoreGuiInset = true
+screenGui.DisplayOrder = 10000
+screenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+screenGui.Parent = playerGui
+
+local function tween(object, duration, style, direction, properties)
+	local info = TweenInfo.new(
+		duration,
+		style or Enum.EasingStyle.Quad,
+		direction or Enum.EasingDirection.Out
+	)
+	local tw = TweenService:Create(object, info, properties)
+	tw:Play()
+	return tw
+end
+
+-- NÚT TRÒN KÉO DI CHUYỂN + HIỆU ỨNG ĐỘNG BẬT/TẮT
+local circleBtn = Instance.new("TextButton")
+circleBtn.Name = "CircleToggle"
+circleBtn.Size = UDim2.fromOffset(58, 58)
+circleBtn.Position = UDim2.new(0, 18, 0.35, 0)
+circleBtn.BackgroundColor3 = Color3.fromRGB(90, 190, 255)
+circleBtn.BackgroundTransparency = 0.12
+circleBtn.TextColor3 = Color3.fromRGB(12, 32, 56)
+circleBtn.Font = Enum.Font.GothamBold
+circleBtn.TextSize = 14
+circleBtn.Text = "ON"
+circleBtn.AutoButtonColor = false
+circleBtn.Active = true
+circleBtn.ZIndex = 60
+circleBtn.Parent = screenGui
+
+Instance.new("UICorner", circleBtn).CornerRadius = UDim.new(1, 0)
+
+local circleStroke = Instance.new("UIStroke")
+circleStroke.Color = Color3.fromRGB(225, 248, 255)
+circleStroke.Thickness = 2
+circleStroke.Parent = circleBtn
+
+local circleScale = Instance.new("UIScale")
+circleScale.Scale = 1
+circleScale.Parent = circleBtn
+
+-- KHUNG MENU CHÍNH
+local mainFrame = Instance.new("Frame")
+mainFrame.Name = "MainFrame"
+mainFrame.Size = UDim2.fromOffset(286, 412)
+mainFrame.Position = UDim2.new(0.5, -143, 0.5, -206)
+mainFrame.BackgroundColor3 = CONFIG.SkyColor
+mainFrame.BackgroundTransparency = CONFIG.SkyTrans
+mainFrame.ClipsDescendants = true
+mainFrame.Visible = true
+mainFrame.ZIndex = 40
+mainFrame.Parent = screenGui
+
+Instance.new("UICorner", mainFrame).CornerRadius = UDim.new(0, 18)
+
+local frameStroke = Instance.new("UIStroke")
+frameStroke.Color = Color3.fromRGB(225, 246, 255)
+frameStroke.Transparency = 0.2
+frameStroke.Thickness = 1.6
+frameStroke.Parent = mainFrame
+
+local menuBgImage = Instance.new("ImageLabel")
+menuBgImage.Name = "MenuBackgroundImage"
+menuBgImage.Size = UDim2.fromScale(1, 1)
+menuBgImage.Position = UDim2.fromScale(0, 0)
+menuBgImage.BackgroundTransparency = 1
+menuBgImage.Image = ""
+menuBgImage.ImageTransparency = 0.12
+menuBgImage.ScaleType = Enum.ScaleType.Crop
+menuBgImage.Visible = false
+menuBgImage.ZIndex = 41
+menuBgImage.Parent = mainFrame
+Instance.new("UICorner", menuBgImage).CornerRadius = UDim.new(0, 18)
+
+local uiScale = Instance.new("UIScale")
+uiScale.Scale = 1
+uiScale.Parent = mainFrame
+
+-- TIÊU ĐỀ + 2 TAB CHUYỂN MENU (COLORGUN | Menu Ảnh)
+local titleLabel = Instance.new("TextLabel")
+titleLabel.Size = UDim2.new(1, -20, 0, 20)
+titleLabel.Position = UDim2.new(0, 10, 0, 8)
+titleLabel.BackgroundTransparency = 1
+titleLabel.Font = Enum.Font.GothamBold
+titleLabel.TextSize = 12
+titleLabel.TextColor3 = Color3.fromRGB(10, 28, 52)
+titleLabel.Text = "COLORGUN • " .. CONFIG.OwnerName
+titleLabel.ZIndex = 46
+titleLabel.Parent = mainFrame
+
+local tabRow = Instance.new("Frame")
+tabRow.Name = "TabSwitcherRow"
+tabRow.Size = UDim2.new(1, -24, 0, 28)
+tabRow.Position = UDim2.new(0, 12, 0, 30)
+tabRow.BackgroundTransparency = 1
+tabRow.ZIndex = 46
+tabRow.Parent = mainFrame
+
+local function makeTabBtn(text, xScale, widthScale, xOffset, widthOffset)
+	local b = Instance.new("TextButton")
+	b.Size = UDim2.new(widthScale, widthOffset, 1, 0)
+	b.Position = UDim2.new(xScale, xOffset, 0, 0)
+	b.BackgroundColor3 = Color3.fromRGB(190, 232, 255)
+	b.BackgroundTransparency = 0.15
+	b.TextColor3 = Color3.fromRGB(12, 28, 48)
+	b.Font = Enum.Font.GothamBold
+	b.TextSize = 11
+	b.Text = text
+	b.AutoButtonColor = false
+	b.ZIndex = 47
+	b.Parent = tabRow
+	Instance.new("UICorner", b).CornerRadius = UDim.new(0, 8)
+	return b
+end
+
+local btnTabColor = makeTabBtn("COLORGUN", 0, 0.5, 0, -4)
+local btnTabImage = makeTabBtn("Menu Ảnh", 0.5, 0.5, 4, -4)
+
+local statusLabel = Instance.new("TextLabel")
+statusLabel.Size = UDim2.new(1, -20, 0, 18)
+statusLabel.Position = UDim2.new(0, 10, 0, 60)
+statusLabel.BackgroundTransparency = 1
+statusLabel.Font = Enum.Font.GothamBold
+statusLabel.TextSize = 11
+statusLabel.TextColor3 = Color3.fromRGB(18, 42, 72)
+statusLabel.TextWrapped = true
+statusLabel.Text = "Ready • " .. CONFIG.OwnerName
+statusLabel.ZIndex = 46
+statusLabel.Parent = mainFrame
+
+-- VẠCH XANH DA TRỜI TRONG SUỐT CHẠY LẶP TỪ PHẢI SANG TRÁI
+local animatedStreaks = {}
+
+local function attachSkyStreaks(btn, baseZIndex)
+	local holder = Instance.new("Frame")
+	holder.Name = "SkyStreakHolder"
+	holder.Size = UDim2.fromScale(1, 1)
+	holder.Position = UDim2.fromScale(0, 0)
+	holder.BackgroundTransparency = 1
+	holder.ClipsDescendants = true
+	holder.ZIndex = baseZIndex
+	holder.Parent = btn
+	Instance.new("UICorner", holder).CornerRadius = UDim.new(0, 10)
+
+	local specs = {
+		{Width = 26, StartX = 280, Trans = CONFIG.StreakTrans},
+		{Width = 12, StartX = 335, Trans = math.min(0.88, CONFIG.StreakTrans + 0.14)},
+		{Width = 20, StartX = 395, Trans = CONFIG.StreakTrans}
+	}
+
+	for _, sp in ipairs(specs) do
+		local bar = Instance.new("Frame")
+		bar.Size = UDim2.new(0, sp.Width, 1.5, 0)
+		bar.Position = UDim2.new(0, sp.StartX, -0.25, 0)
+		bar.BackgroundColor3 = CONFIG.StreakColor
+		bar.BackgroundTransparency = sp.Trans
+		bar.BorderSizePixel = 0
+		bar.Rotation = -18
+		bar.ZIndex = baseZIndex
+		bar.Parent = holder
+
+		table.insert(animatedStreaks, {
+			Bar = bar,
+			Btn = btn,
+			Width = sp.Width,
+			X = sp.StartX
+		})
+	end
+end
+
+RunService.RenderStepped:Connect(function(dt)
+	if not state.MenuOpen or state.ActiveTab ~= "COLORGUN" then return end
+	local step = CONFIG.StreakSpeed * dt
+	for _, item in ipairs(animatedStreaks) do
+		if item.Btn and item.Btn.Parent and item.Btn.Parent.Visible then
+			local w = item.Btn.AbsoluteSize.X
+			if w <= 10 then
+				w = 260
+			end
+			item.X -= step
+			if item.X < -(item.Width + 28) then
+				item.X = w + 24
+			end
+			item.Bar.Position = UDim2.new(0, item.X, -0.25, 0)
+		end
+	end
+end)
+
+local function makeActionBtn(parentFrame, labelText, bgColor, orderNum, heightPx)
+	local btn = Instance.new("TextButton")
+	btn.LayoutOrder = orderNum
+	btn.Size = UDim2.new(1, 0, 0, heightPx or 28)
+	btn.BackgroundColor3 = bgColor
+	btn.BackgroundTransparency = 0.22
+	btn.Text = ""
+	btn.AutoButtonColor = false
+	btn.ClipsDescendants = true
+	btn.ZIndex = 46
+	btn.Parent = parentFrame
+
+	Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 9)
+
+	local stroke = Instance.new("UIStroke")
+	stroke.Color = Color3.fromRGB(235, 250, 255)
+	stroke.Transparency = 0.25
+	stroke.Thickness = 1.2
+	stroke.Parent = btn
+
+	local scale = Instance.new("UIScale")
+	scale.Parent = btn
+
+	attachSkyStreaks(btn, 47)
+
+	local labelOverlay = Instance.new("TextLabel")
+	labelOverlay.Size = UDim2.fromScale(1, 1)
+	labelOverlay.BackgroundTransparency = 1
+	labelOverlay.TextColor3 = Color3.fromRGB(10, 26, 46)
+	labelOverlay.Font = Enum.Font.GothamBold
+	labelOverlay.TextSize = 11
+	labelOverlay.Text = labelText
+	labelOverlay.ZIndex = 49
+	labelOverlay.Parent = btn
+
+	btn.MouseEnter:Connect(function()
+		tween(scale, 0.12, Enum.EasingStyle.Quad, Enum.EasingDirection.Out, {Scale = 1.03})
+	end)
+	btn.MouseLeave:Connect(function()
+		tween(scale, 0.12, Enum.EasingStyle.Quad, Enum.EasingDirection.Out, {Scale = 1})
+	end)
+
+	return btn
+end
+
+-- TRANG 1 (CHÍNH): COLORGUN (9 MÀU + RESET MÀU)
+local colorPage = Instance.new("Frame")
+colorPage.Name = "ColorGunPage"
+colorPage.Size = UDim2.new(1, -24, 1, -86)
+colorPage.Position = UDim2.new(0, 12, 0, 82)
+colorPage.BackgroundTransparency = 1
+colorPage.Visible = true
+colorPage.ZIndex = 45
+colorPage.Parent = mainFrame
+
+local colorLayout = Instance.new("UIListLayout")
+colorLayout.Padding = UDim.new(0, 4)
+colorLayout.HorizontalAlignment = Enum.HorizontalAlignment.Center
+colorLayout.VerticalAlignment = Enum.VerticalAlignment.Center
+colorLayout.SortOrder = Enum.SortOrder.LayoutOrder
+colorLayout.Parent = colorPage
+
+local btnMatrixscope = makeActionBtn(colorPage, "Matrixscope", Color3.fromRGB(185, 232, 255), 1, 28)
+local btnIcescope    = makeActionBtn(colorPage, "Icescope", Color3.fromRGB(170, 226, 255), 2, 28)
+local btnCatscope    = makeActionBtn(colorPage, "Catscope", Color3.fromRGB(205, 224, 255), 3, 28)
+local btnCreator     = makeActionBtn(colorPage, "creatorsscope", Color3.fromRGB(255, 185, 195), 4, 28)
+local btnNoen        = makeActionBtn(colorPage, "noenscope", Color3.fromRGB(170, 224, 255), 5, 28)
+local btnChoco      = makeActionBtn(colorPage, "chocoscope", Color3.fromRGB(218, 185, 155), 6, 28)
+local btnRedIdk      = makeActionBtn(colorPage, "redidkscope", Color3.fromRGB(255, 165, 175), 7, 28)
+local btnIceBlue     = makeActionBtn(colorPage, "icebluescope", Color3.fromRGB(155, 225, 255), 8, 28)
+local btnSpiderman   = makeActionBtn(colorPage, "Spidermanscope", Color3.fromRGB(255, 150, 165), 9, 28)
+local btnResetColor  = makeActionBtn(colorPage, "Reset màu", Color3.fromRGB(255, 222, 165), 10, 28)
+
+-- LỌC BỎ SÚNG BẮN CHẬM (SNIPER / RIFLE / SHOTGUN / HEAVY / SLOW)
+local function isSlowGunCandidate(inst)
+	local cur = inst
+	while cur and cur ~= Workspace do
+		local n = string.lower(tostring(cur.Name or ""))
+		if string.find(n, "sniper", 1, true)
+			or string.find(n, "awp", 1, true)
+			or string.find(n, "barrett", 1, true)
+			or string.find(n, "intervention", 1, true)
+			or string.find(n, "rifle", 1, true)
+			or string.find(n, "shotgun", 1, true)
+			or string.find(n, "heavy", 1, true)
+			or string.find(n, "slow", 1, true)
+			or string.find(n, "dmr", 1, true) then
+			return true
+		end
+		cur = cur.Parent
+	end
+	return false
+end
+
+local function isGunLikeName(nameStr)
+	local n = string.lower(tostring(nameStr or ""))
+	return string.find(n, "gun", 1, true)
+		or string.find(n, "revolver", 1, true)
+		or string.find(n, "pistol", 1, true)
+		or string.find(n, "weapon", 1, true)
+		or string.find(n, "scope", 1, true)
+		or string.find(n, "holster", 1, true)
+		or string.find(n, "hip", 1, true)
+end
+
+local function isRightSideHolsterCandidate(inst, char)
+	if not inst or not inst.Parent or isSlowGunCandidate(inst) then return false end
+	local root = char and (char:FindFirstChild("HumanoidRootPart") or char:FindFirstChild("UpperTorso") or char:FindFirstChild("Torso"))
+	local n = string.lower(inst.Name)
+	local pName = inst.Parent and string.lower(inst.Parent.Name) or ""
+
+	if string.find(n, "right", 1, true) or string.find(pName, "right", 1, true) then
+		if string.find(n, "hip", 1, true) or string.find(n, "holster", 1, true)
+			or string.find(n, "gun", 1, true) or string.find(n, "pistol", 1, true)
+			or string.find(n, "revolver", 1, true) or string.find(n, "weapon", 1, true)
+			or string.find(pName, "hip", 1, true) or string.find(pName, "holster", 1, true) then
+			return true
+		end
+	end
+
+	if root and inst:IsA("BasePart") then
+		local localPos = root.CFrame:PointToObjectSpace(inst.Position)
+		local nearRightHip = (localPos.X > 0.35) and (math.abs(localPos.Y) < 2.2) and (math.abs(localPos.Z) < 1.8)
+		if nearRightHip and (isGunLikeName(inst.Name) or isGunLikeName(inst.Parent.Name) or inst:FindFirstChildOfClass("SpecialMesh") or inst:FindFirstChildOfClass("MeshPart")) then
+			return true
+		end
+	end
+
+	return false
+end
+
+local NORMAL_FACES = {
+	Enum.NormalId.Front,
+	Enum.NormalId.Back,
+	Enum.NormalId.Left,
+	Enum.NormalId.Right,
+	Enum.NormalId.Top,
+	Enum.NormalId.Bottom
+}
+
+local function clearOldScopeTextures(part)
+	for _, child in ipairs(part:GetChildren()) do
+		if child:IsA("Texture") and string.find(child.Name, "NhiizScopeTex_", 1, true) then
+			child:Destroy()
+		end
+	end
+end
+
+local function applyTextureToPart(part, texId)
+	if not part or not part:IsA("BasePart") or texId == "" or isSlowGunCandidate(part) then
+		return 0
+	end
+	clearOldScopeTextures(part)
+
+	local applied = 0
+
+	if part:IsA("MeshPart") then
+		pcall(function()
+			part.TextureID = texId
+		end)
+		applied += 1
+	end
+
+	local mesh = part:FindFirstChildOfClass("SpecialMesh")
+	if mesh then
+		pcall(function()
+			mesh.TextureId = texId
+		end)
+		applied += 1
+	end
+
+	for _, face in ipairs(NORMAL_FACES) do
+		local tex = Instance.new("Texture")
+		tex.Name = "NhiizScopeTex_" .. tostring(face.Name)
+		tex.Face = face
+		tex.Texture = texId
+		tex.Color3 = Color3.new(1, 1, 1)
+		tex.Transparency = 0
+		tex.StudsPerTileU = 2
+		tex.StudsPerTileV = 2
+		tex.Parent = part
+		applied += 1
+	end
+
+	return applied
+end
+
+local function applyTextureToContainer(container, texId)
+	if not container or isSlowGunCandidate(container) then return 0 end
+	local count = 0
+	for _, desc in ipairs(container:GetDescendants()) do
+		if desc:IsA("BasePart") and not isSlowGunCandidate(desc) then
+			local partName = string.lower(desc.Name)
+			local isAccessoryVisual = (partName == "handle" and desc.Parent and desc.Parent:IsA("Accessory"))
+			if not isAccessoryVisual then
+				count += applyTextureToPart(desc, texId)
+			end
+		end
+	end
+	return count
+end
+
+local function clearTexturesInContainer(container)
+	if not container then return 0 end
+	local removed = 0
+	for _, desc in ipairs(container:GetDescendants()) do
+		if desc:IsA("Texture") and string.find(desc.Name, "NhiizScopeTex_", 1, true) then
+			desc:Destroy()
+			removed += 1
+		end
+	end
+	return removed
+end
+
+local function resetColorsAndState(reasonText)
+	state.MatrixscopeOn = false
+	state.RedTracerOn = false
+	state.ActivePreset = nil
+	state.ActiveSoundList = nil
+	state.ShotBurstUntil = 0
+	state.BurstCount = 0
+
+	local removedCount = 0
+	if player.Character then
+		removedCount += clearTexturesInContainer(player.Character)
+		local root = player.Character:FindFirstChild("HumanoidRootPart")
+		if root then
+			for _, desc in ipairs(Workspace:GetDescendants()) do
+				if desc:IsA("Texture") and string.find(desc.Name, "NhiizScopeTex_", 1, true) then
+					local p = desc.Parent
+					if p and p:IsA("BasePart") and (p.Position - root.Position).Magnitude <= 10 then
+						desc:Destroy()
+						removedCount += 1
+					end
+				end
+			end
+		end
+	end
+
+	local bp = player:FindFirstChild("Backpack")
+	if bp then
+		removedCount += clearTexturesInContainer(bp)
+	end
+
+	statusLabel.Text = reasonText or ("Đã reset màu (" .. tostring(removedCount) .. ")")
+end
+
+local function isReloadOrSecondarySound(nameLower)
+	return string.find(nameLower, "reload", 1, true)
+		or string.find(nameLower, "equip", 1, true)
+		or string.find(nameLower, "unequip", 1, true)
+		or string.find(nameLower, "bolt", 1, true)
+		or string.find(nameLower, "cock", 1, true)
+		or string.find(nameLower, "pump", 1, true)
+		or string.find(nameLower, "mag", 1, true)
+		or string.find(nameLower, "clip", 1, true)
+		or string.find(nameLower, "zoom", 1, true)
+		or string.find(nameLower, "click", 1, true)
+		or string.find(nameLower, "empty", 1, true)
+end
+
+local function applySoundPoolToContainer(container, soundList)
+	if not container or not soundList or #soundList == 0 or isSlowGunCandidate(container) then
+		return 0
+	end
+	local count = 0
+	local idx = 1
+	for _, desc in ipairs(container:GetDescendants()) do
+		if desc:IsA("Sound") then
+			local n = string.lower(desc.Name)
+			if not isReloadOrSecondarySound(n) then
+				desc.SoundId = soundList[idx]
+				idx = (idx % #soundList) + 1
+				count += 1
+			end
+		end
+	end
+	return count
+end
+
+-- TIA ĐẠN MÀU ĐỎ CHO CREATORSSCOPE
+local function isNearLocalPlayerShot(obj)
+	if not obj or not obj.Parent or isSlowGunCandidate(obj) then return false end
+	local char = player.Character
+	if not char then return false end
+	if obj:IsDescendantOf(char) then return true end
+	if Workspace.CurrentCamera and obj:IsDescendantOf(Workspace.CurrentCamera) then return true end
+
+	local root = char:FindFirstChild("HumanoidRootPart")
+	if not root then return false end
+
+	local pos = nil
+	if obj:IsA("BasePart") then
+		pos = obj.Position
+	elseif obj:IsA("Attachment") then
+		pos = obj.WorldPosition
+	elseif obj:IsA("Beam") or obj:IsA("Trail") then
+		if obj.Attachment0 then
+			pos = obj.Attachment0.WorldPosition
+		elseif obj.Attachment1 then
+			pos = obj.Attachment1.WorldPosition
+		elseif obj.Parent and obj.Parent:IsA("BasePart") then
+			pos = obj.Parent.Position
+		end
+	end
+
+	if not pos then return false end
+	return (pos - root.Position).Magnitude <= CONFIG.Tracer.MaxSpawnDist
+end
+
+local processedRedTracers = setmetatable({}, {__mode = "k"})
+
+local function applyRedTracer(obj)
+	if not state.RedTracerOn or processedRedTracers[obj] then return end
+	if os.clock() > state.ShotBurstUntil then return end
+	if state.BurstCount >= CONFIG.Tracer.MaxPerBurst then return end
+	if not isNearLocalPlayerShot(obj) then return end
+
+	local redCol = CONFIG.Tracer.CreatorRedColor
+	if obj:IsA("Beam") or obj:IsA("Trail") then
+		processedRedTracers[obj] = true
+		state.BurstCount += 1
+		obj.Color = ColorSequence.new(redCol)
+	elseif obj:IsA("BasePart") then
+		local n = string.lower(obj.Name)
+		if string.find(n, "bullet", 1, true)
+			or string.find(n, "tracer", 1, true)
+			or string.find(n, "beam", 1, true)
+			or string.find(n, "laser", 1, true)
+			or string.find(n, "bolt", 1, true)
+			or string.find(n, "shot", 1, true) then
+			processedRedTracers[obj] = true
+			state.BurstCount += 1
+			obj.Color = redCol
+			obj.Material = Enum.Material.Neon
+		end
+	end
+end
+
+local function openShotBurstWindow()
+	state.ShotBurstUntil = os.clock() + CONFIG.Tracer.BurstWindowSec
+	state.BurstCount = 0
+end
+
+Workspace.DescendantAdded:Connect(function(desc)
+	if not state.RedTracerOn then return end
+	if os.clock() > state.ShotBurstUntil then return end
+	if desc:IsA("Beam") or desc:IsA("Trail") or desc:IsA("BasePart") then
+		applyRedTracer(desc)
+	end
+end)
+
+UserInputService.InputBegan:Connect(function(input, gp)
+	if gp then return end
+	if not state.RedTracerOn then return end
+	if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+		openShotBurstWindow()
+	end
+end)
+
+local hookedTools = setmetatable({}, {__mode = "k"})
+local function hookToolBurst(tool)
+	if not tool or not tool:IsA("Tool") or hookedTools[tool] or isSlowGunCandidate(tool) then return end
+	hookedTools[tool] = true
+	tool.Activated:Connect(function()
+		if state.RedTracerOn then
+			openShotBurstWindow()
+		end
+	end)
+end
+
+local function watchToolsFast(container)
+	if not container then return end
+	for _, item in ipairs(container:GetChildren()) do
+		if item:IsA("Tool") then
+			hookToolBurst(item)
+		end
+	end
+	container.ChildAdded:Connect(function(child)
+		if child:IsA("Tool") then
+			hookToolBurst(child)
+		end
+	end)
+end
+
+if player.Character then
+	watchToolsFast(player.Character)
+end
+player.CharacterAdded:Connect(function(newChar)
+	resetColorsAndState("Đã hồi sinh (mất màu)")
+	watchToolsFast(newChar)
+end)
+watchToolsFast(player:FindFirstChild("Backpack"))
+
+-- ĐỔI THANH ĐẠN / VẠCH ĐẠN SANG MÀU TRẮNG
+local function applyWhiteAmmoBar()
+	local whiteSeq = ColorSequence.new(CONFIG.WhiteColor)
+
+	for _, desc in ipairs(playerGui:GetDescendants()) do
+		if desc:IsDescendantOf(screenGui) then
+			continue
+		end
+		local n = string.lower(desc.Name)
+		local pName = desc.Parent and string.lower(desc.Parent.Name) or ""
+		local isAmmoUi = string.find(n, "ammo", 1, true)
+			or string.find(n, "bullet", 1, true)
+			or string.find(n, "mag", 1, true)
+			or string.find(n, "clip", 1, true)
+			or string.find(n, "bar", 1, true)
+			or string.find(pName, "ammo", 1, true)
+			or string.find(pName, "bullet", 1, true)
+			or string.find(pName, "mag", 1, true)
+
+		if isAmmoUi then
+			if desc:IsA("Frame") or desc:IsA("TextButton") or desc:IsA("ImageButton") then
+				desc.BackgroundColor3 = CONFIG.WhiteColor
+			elseif desc:IsA("ImageLabel") then
+				desc.ImageColor3 = CONFIG.WhiteColor
+				desc.BackgroundColor3 = CONFIG.WhiteColor
+			elseif desc:IsA("UIStroke") then
+				desc.Color = CONFIG.WhiteColor
+			elseif desc:IsA("UIGradient") then
+				desc.Color = whiteSeq
+			end
+		end
+	end
+
+	for _, desc in ipairs(Workspace:GetDescendants()) do
+		if isSlowGunCandidate(desc) then continue end
+		if desc:IsA("Beam") or desc:IsA("Trail") then
+			local n = string.lower(desc.Name)
+			local pName = desc.Parent and string.lower(desc.Parent.Name) or ""
+			if string.find(n, "ammo", 1, true) or string.find(n, "bullet", 1, true)
+				or string.find(n, "tracer", 1, true) or string.find(n, "beam", 1, true)
+				or string.find(pName, "ammo", 1, true) or string.find(pName, "bullet", 1, true) then
+				desc.Color = whiteSeq
+			end
+		end
+	end
+end
+
+local function runColorGunPreset(presetName, texId, soundList, enableRedTracer)
+	state.MatrixscopeOn = true
+	state.RedTracerOn = (enableRedTracer == true)
+	state.ActivePreset = presetName
+	state.ActiveSoundList = soundList
+
+	if texId ~= "" then
+		pcall(function()
+			ContentProvider:PreloadAsync({ texId })
+		end)
+	end
+
+	if state.RedTracerOn then
+		openShotBurstWindow()
+	end
+
+	applyWhiteAmmoBar()
+
+	local char = player.Character
+	if not char then
+		statusLabel.Text = presetName .. " + White Ammo"
+		return
+	end
+
+	local totalParts = 0
+	local totalSounds = 0
+
+	for _, item in ipairs(char:GetChildren()) do
+		if item:IsA("Tool") and not isSlowGunCandidate(item) then
+			hookToolBurst(item)
+			totalParts += applyTextureToContainer(item, texId)
+			if soundList and #soundList > 0 then
+				totalSounds += applySoundPoolToContainer(item, soundList)
+			end
+		end
+	end
+
+	local bp = player:FindFirstChild("Backpack")
+	if bp and soundList and #soundList > 0 then
+		for _, item in ipairs(bp:GetChildren()) do
+			if item:IsA("Tool") and not isSlowGunCandidate(item) then
+				totalSounds += applySoundPoolToContainer(item, soundList)
+			end
+		end
+	end
+
+	for _, desc in ipairs(char:GetDescendants()) do
+		if (desc:IsA("Model") or desc:IsA("Tool") or desc:IsA("Accessory") or desc:IsA("BasePart"))
+			and isRightSideHolsterCandidate(desc, char) then
+			if desc:IsA("BasePart") then
+				totalParts += applyTextureToPart(desc, texId)
+			else
+				totalParts += applyTextureToContainer(desc, texId)
+			end
+		end
+	end
+
+	local root = char:FindFirstChild("HumanoidRootPart")
+	if root then
+		for _, desc in ipairs(Workspace:GetDescendants()) do
+			if desc:IsA("BasePart") and isRightSideHolsterCandidate(desc, char) then
+				if (desc.Position - root.Position).Magnitude <= 8 then
+					totalParts += applyTextureToPart(desc, texId)
+				end
+			end
+		end
+	end
+
+	if enableRedTracer then
+		statusLabel.Text = presetName .. " (" .. tostring(totalParts) .. "p Red Tracer) + White"
+	elseif soundList and #soundList > 0 then
+		statusLabel.Text = presetName .. " (" .. tostring(totalParts) .. "p/" .. tostring(totalSounds) .. "s) + White"
+	else
+		statusLabel.Text = presetName .. " (" .. tostring(totalParts) .. ") + White Ammo"
+	end
+end
+
+btnMatrixscope.Activated:Connect(function()
+	runColorGunPreset("Matrixscope", TEX_IDS.Matrixscope, nil, false)
+end)
+
+btnIcescope.Activated:Connect(function()
+	runColorGunPreset("Icescope", TEX_IDS.Icescope, SOUND_POOLS.Ice, false)
+end)
+
+btnCatscope.Activated:Connect(function()
+	runColorGunPreset("Catscope", TEX_IDS.Catscope, SOUND_POOLS.Cat, false)
+end)
+
+btnCreator.Activated:Connect(function()
+	runColorGunPreset("creatorsscope", TEX_IDS.Creatorsscope, nil, true)
+end)
+
+btnNoen.Activated:Connect(function()
+	runColorGunPreset("noenscope", TEX_IDS.Noenscope, nil, false)
+end)
+
+btnChoco.Activated:Connect(function()
+	runColorGunPreset("chocoscope", TEX_IDS.Chocoscope, nil, false)
+end)
+
+btnRedIdk.Activated:Connect(function()
+	runColorGunPreset("redidkscope", TEX_IDS.Redidkscope, nil, false)
+end)
+
+btnIceBlue.Activated:Connect(function()
+	runColorGunPreset("icebluescope", TEX_IDS.Icebluescope, SOUND_POOLS.Ice, false)
+end)
+
+btnSpiderman.Activated:Connect(function()
+	runColorGunPreset("Spidermanscope", TEX_IDS.Spidermanscope, nil, false)
+end)
+
+btnResetColor.Activated:Connect(function()
+	resetColorsAndState("Đã reset màu")
+end)
+
+playerGui.DescendantAdded:Connect(function(desc)
+	if not state.MatrixscopeOn then return end
+	if desc:IsDescendantOf(screenGui) then return end
+	if desc:IsA("Frame") or desc:IsA("ImageLabel") or desc:IsA("TextButton") or desc:IsA("UIStroke") or desc:IsA("UIGradient") then
+		task.defer(function()
+			if state.MatrixscopeOn then
+				applyWhiteAmmoBar()
+			end
+		end)
+	end
+end)
+
+-- TRANG 2: MENU ẢNH (9 ẢNH NỀN)
+local imagePage = Instance.new("Frame")
+imagePage.Name = "ImagePage"
+imagePage.Size = UDim2.new(1, -24, 1, -86)
+imagePage.Position = UDim2.new(0, 12, 0, 82)
+imagePage.BackgroundTransparency = 1
+imagePage.Visible = false
+imagePage.ZIndex = 45
+imagePage.Parent = mainFrame
+
+local scrollFrame = Instance.new("ScrollingFrame")
+scrollFrame.Name = "ImageScroll"
+scrollFrame.Size = UDim2.new(1, 0, 1, 0)
+scrollFrame.Position = UDim2.fromScale(0, 0)
+scrollFrame.BackgroundTransparency = 0.55
+scrollFrame.BackgroundColor3 = Color3.fromRGB(220, 242, 255)
+scrollFrame.BorderSizePixel = 0
+scrollFrame.ScrollBarThickness = 5
+scrollFrame.ScrollingDirection = Enum.ScrollingDirection.Y
+scrollFrame.ElasticBehavior = Enum.ElasticBehavior.Never
+scrollFrame.ZIndex = 46
+scrollFrame.Parent = imagePage
+Instance.new("UICorner", scrollFrame).CornerRadius = UDim.new(0, 12)
+
+local listLayout = Instance.new("UIListLayout")
+listLayout.Padding = UDim.new(0, 8)
+listLayout.HorizontalAlignment = Enum.HorizontalAlignment.Center
+listLayout.SortOrder = Enum.SortOrder.LayoutOrder
+listLayout.Parent = scrollFrame
+
+local listPad = Instance.new("UIPadding")
+listPad.PaddingTop = UDim.new(0, 8)
+listPad.PaddingBottom = UDim.new(0, 8)
+listPad.PaddingLeft = UDim.new(0, 8)
+listPad.PaddingRight = UDim.new(0, 8)
+listPad.Parent = scrollFrame
+
+local imageCards = {}
+
+local function bindAssetWithFallback(imgObj, entry)
+	imgObj.Image = entry.Primary
+	task.delay(1.2, function()
+		if imgObj and imgObj.Parent and not imgObj.IsLoaded and entry.Thumb ~= "" then
+			imgObj.Image = entry.Thumb
+		end
+	end)
+end
+
+local function syncMenuAppearance()
+	if state.SelectedBgKey and state.SelectedBgUrl then
+		menuBgImage.Image = state.SelectedBgUrl
+		menuBgImage.Visible = true
+		mainFrame.BackgroundTransparency = 1
+	else
+		menuBgImage.Image = ""
+		menuBgImage.Visible = false
+		mainFrame.BackgroundColor3 = CONFIG.SkyColor
+		mainFrame.BackgroundTransparency = CONFIG.SkyTrans
+	end
+
+	for key, cardInfo in pairs(imageCards) do
+		local isSelected = (state.SelectedBgKey == key)
+		cardInfo.Stroke.Color = isSelected and Color3.fromRGB(45, 210, 120) or Color3.fromRGB(235, 250, 255)
+		cardInfo.Stroke.Thickness = isSelected and 2.5 or 1.2
+		cardInfo.Badge.Text = isSelected and "ĐANG DÙNG (BẤM ĐỂ VỀ XANH)" or "CHẠM ĐỂ ĐỔI NỀN"
+	end
+end
+
+local function applyBackgroundEntry(entry)
+	if state.SelectedBgKey == entry.Key then
+		state.SelectedBgKey = nil
+		state.SelectedBgUrl = nil
+		syncMenuAppearance()
+		statusLabel.Text = "Đã về menu xanh da trời"
+		return
+	end
+
+	state.SelectedBgKey = entry.Key
+	state.SelectedBgUrl = entry.Primary
+	syncMenuAppearance()
+	task.delay(1.2, function()
+		if state.SelectedBgKey == entry.Key and not menuBgImage.IsLoaded and entry.Thumb ~= "" then
+			state.SelectedBgUrl = entry.Thumb
+			menuBgImage.Image = entry.Thumb
+		end
+	end)
+	statusLabel.Text = "Nền: " .. entry.Key
+end
+
+for idx, entry in ipairs(BG_ENTRIES) do
+	local cardBtn = Instance.new("ImageButton")
+	cardBtn.Name = "BgCard_" .. idx
+	cardBtn.LayoutOrder = idx
+	cardBtn.Size = UDim2.new(1, 0, 0, 74)
+	cardBtn.BackgroundColor3 = Color3.fromRGB(240, 248, 255)
+	cardBtn.BackgroundTransparency = 0.25
+	cardBtn.ScaleType = Enum.ScaleType.Crop
+	cardBtn.AutoButtonColor = false
+	cardBtn.ZIndex = 47
+	cardBtn.Parent = scrollFrame
+	Instance.new("UICorner", cardBtn).CornerRadius = UDim.new(0, 10)
+
+	bindAssetWithFallback(cardBtn, entry)
+
+	local stroke = Instance.new("UIStroke")
+	stroke.Color = Color3.fromRGB(235, 250, 255)
+	stroke.Thickness = 1.2
+	stroke.Parent = cardBtn
+
+	local badge = Instance.new("TextLabel")
+	badge.Size = UDim2.new(1, -10, 0, 20)
+	badge.Position = UDim2.new(0, 5, 1, -24)
+	badge.BackgroundColor3 = Color3.fromRGB(15, 28, 45)
+	badge.BackgroundTransparency = 0.35
+	badge.TextColor3 = Color3.fromRGB(255, 255, 255)
+	badge.Font = Enum.Font.GothamBold
+	badge.TextSize = 10
+	badge.Text = "CHẠM ĐỂ ĐỔI NỀN"
+	badge.ZIndex = 48
+	badge.Parent = cardBtn
+	Instance.new("UICorner", badge).CornerRadius = UDim.new(0, 6)
+
+	imageCards[entry.Key] = {
+		Button = cardBtn,
+		Stroke = stroke,
+		Badge = badge
+	}
+
+	cardBtn.Activated:Connect(function()
+		applyBackgroundEntry(entry)
+	end)
+end
+
+local function updateScrollBounds()
+	local contentH = listLayout.AbsoluteContentSize.Y + listPad.PaddingTop.Offset + listPad.PaddingBottom.Offset
+	local viewH = scrollFrame.AbsoluteSize.Y
+	scrollFrame.CanvasSize = UDim2.new(0, 0, 0, math.max(contentH, viewH))
+end
+
+listLayout:GetPropertyChangedSignal("AbsoluteContentSize"):Connect(updateScrollBounds)
+scrollFrame:GetPropertyChangedSignal("AbsoluteSize"):Connect(updateScrollBounds)
+task.defer(updateScrollBounds)
+
+local function switchTab(tabName)
+	state.ActiveTab = tabName
+	local isColor = (tabName == "COLORGUN")
+	colorPage.Visible = isColor
+	imagePage.Visible = not isColor
+
+	btnTabColor.BackgroundColor3 = isColor and Color3.fromRGB(130, 210, 255) or Color3.fromRGB(215, 240, 255)
+	btnTabImage.BackgroundColor3 = (not isColor) and Color3.fromRGB(130, 210, 255) or Color3.fromRGB(215, 240, 255)
+
+	if not isColor then
+		updateScrollBounds()
+	end
+end
+
+switchTab("COLORGUN")
+
+btnTabColor.Activated:Connect(function()
+	switchTab("COLORGUN")
+end)
+
+btnTabImage.Activated:Connect(function()
+	switchTab("Image")
+end)
+
+-- HIỆU ỨNG ĐỘNG BẬT / TẮT MENU
+local function setMenuOpen(open)
+	state.MenuOpen = open
+	state.AnimToken += 1
+	local myToken = state.AnimToken
+
+	circleBtn.Text = open and "ON" or "OFF"
+
+	tween(
+		circleScale,
+		0.13,
+		Enum.EasingStyle.Back,
+		Enum.EasingDirection.Out,
+		{Scale = 0.88}
+	)
+
+	task.delay(0.13, function()
+		if state.AnimToken ~= myToken then return end
+		tween(
+			circleScale,
+			0.2,
+			Enum.EasingStyle.Back,
+			Enum.EasingDirection.Out,
+			{Scale = 1}
+		)
+	end)
+
+	tween(
+		circleBtn,
+		0.2,
+		Enum.EasingStyle.Quad,
+		Enum.EasingDirection.Out,
+		{
+			BackgroundColor3 = open
+				and Color3.fromRGB(90, 190, 255)
+				or Color3.fromRGB(105, 115, 135)
+		}
+	)
+
+	if open then
+		mainFrame.Visible = true
+		uiScale.Scale = 0.65
+		mainFrame.BackgroundTransparency = 0.95
+
+		tween(uiScale, 0.32, Enum.EasingStyle.Back, Enum.EasingDirection.Out, {Scale = 1})
+		tween(
+			mainFrame,
+			0.25,
+			Enum.EasingStyle.Quad,
+			Enum.EasingDirection.Out,
+			{BackgroundTransparency = state.SelectedBgKey and 1 or CONFIG.SkyTrans}
+		)
+		tween(frameStroke, 0.25, Enum.EasingStyle.Quad, Enum.EasingDirection.Out, {Transparency = 0.2})
+	else
+		tween(uiScale, 0.2, Enum.EasingStyle.Quad, Enum.EasingDirection.In, {Scale = 0.65})
+		tween(mainFrame, 0.2, Enum.EasingStyle.Quad, Enum.EasingDirection.In, {BackgroundTransparency = 1})
+		tween(frameStroke, 0.2, Enum.EasingStyle.Quad, Enum.EasingDirection.In, {Transparency = 1})
+
+		task.delay(0.21, function()
+			if state.AnimToken ~= myToken then return end
+			if state.MenuOpen then return end
+
+			mainFrame.Visible = false
+			uiScale.Scale = 1
+			syncMenuAppearance()
+			frameStroke.Transparency = 0.2
+		end)
+	end
+end
+
+-- KÉO DI CHUYỂN NÚT TRÒN TRÊN CẢM ỨNG, CHẠM NHẸ THÌ BẬT/TẮT
+do
+	local dragInput = nil
+	local dragStart = Vector2.zero
+	local startPos = circleBtn.Position
+	local isDragging = false
+	local DRAG_THRESHOLD = 10
+
+	circleBtn.InputBegan:Connect(function(input)
+		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+			dragInput = input
+			dragStart = input.Position
+			startPos = circleBtn.Position
+			isDragging = false
+		end
+	end)
+
+	circleBtn.InputChanged:Connect(function(input)
+		if input == dragInput and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
+			local delta = input.Position - dragStart
+			if delta.Magnitude >= DRAG_THRESHOLD then
+				isDragging = true
+			end
+			if isDragging then
+				circleBtn.Position = UDim2.new(
+					startPos.X.Scale,
+					startPos.X.Offset + delta.X,
+					startPos.Y.Scale,
+					startPos.Y.Offset + delta.Y
+				)
+			end
+		end
+	end)
+
+	UserInputService.InputChanged:Connect(function(input)
+		if input == dragInput and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
+			local delta = input.Position - dragStart
+			if delta.Magnitude >= DRAG_THRESHOLD then
+				isDragging = true
+			end
+			if isDragging then
+				circleBtn.Position = UDim2.new(
+					startPos.X.Scale,
+					startPos.X.Offset + delta.X,
+					startPos.Y.Scale,
+					startPos.Y.Offset + delta.Y
+				)
+			end
+		end
+	end)
+
+	circleBtn.InputEnded:Connect(function(input)
+		if input == dragInput then
+			local wasTap = not isDragging
+			dragInput = nil
+			isDragging = false
+			if wasTap then
+				setMenuOpen(not state.MenuOpen)
+			end
+		end
+	end)
+end
